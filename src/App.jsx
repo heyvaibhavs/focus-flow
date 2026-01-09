@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Play, Pause, Clock, Bell, AlertCircle, History, RefreshCcw, Menu, X, Trash2, Calendar, BarChart2, TrendingUp, BookOpen, PieChart } from 'lucide-react';
+import { Play, Pause, Clock, Bell, AlertCircle, History, RefreshCcw, Menu, X, Trash2, Calendar, BarChart2, TrendingUp, BookOpen, PieChart, ChevronRight } from 'lucide-react';
 
 // --- UTILITIES ---
 
@@ -43,27 +43,91 @@ const formatDurationSimple = (ms) => {
   return `${seconds}s`;
 };
 
-// --- CUSTOM CHART COMPONENTS (No external libraries) ---
+// --- CUSTOM CHART COMPONENTS ---
 
-const SimpleBarChart = ({ data }) => {
-  const maxVal = Math.max(...data.map(d => d.value), 1); 
+const ChartTabs = ({ activeTab, onTabChange }) => (
+  <div className="flex bg-slate-100 p-1 rounded-lg mb-4">
+    {['week', 'month', 'year'].map(tab => (
+      <button
+        key={tab}
+        onClick={() => onTabChange(tab)}
+        className={`flex-1 py-1 px-3 text-xs font-bold uppercase rounded-md transition-all ${
+          activeTab === tab ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'
+        }`}
+      >
+        {tab}
+      </button>
+    ))}
+  </div>
+);
+
+const UniversalChart = ({ data, type }) => {
+  if (!data || data.length === 0) return <div className="h-40 flex items-center justify-center text-xs text-slate-400">No data</div>;
+
+  const maxVal = Math.max(...data.map(d => d.value), 1);
+  const height = 150;
+  const width = 100; // Percent
   
   return (
-    <div className="flex items-end justify-between h-32 w-full gap-2 mt-4">
-      {data.map((item, idx) => (
-        <div key={idx} className="flex flex-col items-center flex-1 group">
-          <div className="relative w-full flex items-end justify-center h-24 bg-slate-100 rounded-t-md overflow-hidden">
-            <div className="absolute -top-8 bg-slate-800 text-white text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-              {item.value} mins
+    <div className="w-full h-[180px] flex flex-col justify-end">
+      {type === 'bar' ? (
+        <div className="flex items-end justify-between gap-1 h-full w-full">
+          {data.map((item, idx) => (
+            <div key={idx} className="flex flex-col items-center flex-1 group relative">
+               {/* Tooltip */}
+               <div className="absolute -top-8 bg-slate-800 text-white text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10 pointer-events-none">
+                {item.fullLabel || item.label}: {item.value}m
+              </div>
+              <div 
+                className="w-full bg-indigo-500 rounded-t-sm transition-all duration-500 hover:bg-indigo-600 relative"
+                style={{ height: `${(item.value / maxVal) * 100}%`, minHeight: '4px' }}
+              >
+              </div>
+              <span className="text-[9px] text-slate-400 mt-2 font-bold uppercase truncate w-full text-center">{item.label}</span>
             </div>
-            <div 
-              className="w-full bg-blue-500 rounded-t-md transition-all duration-500 hover:bg-blue-600"
-              style={{ height: `${(item.value / maxVal) * 100}%` }}
-            ></div>
-          </div>
-          <span className="text-[10px] text-slate-400 mt-2 font-bold uppercase">{item.label}</span>
+          ))}
         </div>
-      ))}
+      ) : (
+        // Line Chart (SVG)
+        <div className="relative h-full w-full">
+            <svg viewBox={`0 0 ${data.length * 10} 100`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
+                {/* Gradient Fill */}
+                <defs>
+                    <linearGradient id="lineGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.3" />
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+                    </linearGradient>
+                </defs>
+                
+                {/* Area Path */}
+                <path 
+                    d={`M0,100 ${data.map((d, i) => `L${i * 10 + 5},${100 - (d.value / maxVal) * 100}`).join(' ')} L${(data.length - 1) * 10 + 5},100 Z`}
+                    fill="url(#lineGradient)"
+                />
+                
+                {/* Line Path */}
+                <path 
+                    d={`M0,${100 - (data[0].value / maxVal) * 100} ${data.map((d, i) => `L${i * 10 + 5},${100 - (d.value / maxVal) * 100}`).join(' ')}`}
+                    fill="none"
+                    stroke="#4f46e5"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+            </svg>
+            
+            {/* Labels overlay */}
+             <div className="absolute bottom-[-20px] left-0 right-0 flex justify-between px-2">
+                <span className="text-[9px] text-slate-400 font-bold">{data[0]?.label}</span>
+                <span className="text-[9px] text-slate-400 font-bold">{data[data.length-1]?.label}</span>
+            </div>
+            
+             {/* Simple hover overlay (simplified for SVG) */}
+             <div className="absolute top-0 right-0 bg-white/80 px-2 py-1 rounded text-[10px] text-indigo-600 font-bold border border-indigo-100">
+                Peak: {maxVal}m
+             </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -106,6 +170,9 @@ export default function StudyTrackerApp() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [history, setHistory] = useState([]);
 
+  // Analytics State
+  const [chartPeriod, setChartPeriod] = useState('week'); // 'week', 'month', 'year'
+
   const [isRunning, setIsRunning] = useState(false);
   const [startTime, setStartTime] = useState(null); 
   const [accumulatedTime, setAccumulatedTime] = useState(0); 
@@ -121,9 +188,8 @@ export default function StudyTrackerApp() {
   const timerRef = useRef(null);
   const alarmIntervalRef = useRef(null);
   const audioCtxRef = useRef(null);
-  const silentAudioRef = useRef(null); // Reference for silent audio
+  const silentAudioRef = useRef(null);
 
-  // Load History
   useEffect(() => {
     const savedHistory = localStorage.getItem('study_history');
     if (savedHistory) {
@@ -132,7 +198,6 @@ export default function StudyTrackerApp() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (AudioContext) audioCtxRef.current = new AudioContext();
     
-    // Create silent audio element to keep background active
     const audio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABBGYXRhAgAAAAEA");
     audio.loop = true;
     silentAudioRef.current = audio;
@@ -148,16 +213,14 @@ export default function StudyTrackerApp() {
     };
   }, []);
 
-  // --- MEDIA SESSION API HANDLERS ---
   useEffect(() => {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => handleStart());
       navigator.mediaSession.setActionHandler('pause', () => handleStop());
       navigator.mediaSession.setActionHandler('stop', () => handleReset());
     }
-  }, [isRunning, startTime, accumulatedTime]); // Re-bind when state changes might be needed depending on closure
+  }, [isRunning, startTime, accumulatedTime]);
 
-  // Update Media Notification
   const updateMediaNotification = (currentTimeMs, isPaused) => {
     if ('mediaSession' in navigator) {
       const minutes = Math.floor(currentTimeMs / 60000);
@@ -177,7 +240,6 @@ export default function StudyTrackerApp() {
     }
   };
 
-  // Save Helper
   const saveToHistory = (sessionData) => {
     const newHistory = [sessionData, ...history];
     setHistory(newHistory);
@@ -241,7 +303,6 @@ export default function StudyTrackerApp() {
     setIsAlarmRinging(false);
   };
 
-  // Timer Loop
   useEffect(() => {
     if (isRunning) {
       timerRef.current = setInterval(() => {
@@ -250,11 +311,8 @@ export default function StudyTrackerApp() {
         const totalDuration = accumulatedTime + currentSessionDuration;
         
         setDisplayTime(totalDuration);
-        
-        // Update Notification every second
         updateMediaNotification(totalDuration, false);
 
-        // Check Goal
         if (!alarmTriggeredTime) {
           const durationVal = Number(alarmDuration) || 0;
           const alarmMs = durationVal * 60 * 1000;
@@ -269,17 +327,10 @@ export default function StudyTrackerApp() {
     return () => clearInterval(timerRef.current);
   }, [isRunning, startTime, accumulatedTime, alarmDuration, alarmTriggeredTime]);
 
-  // Handlers
   const handleStart = () => {
     const now = Date.now();
-    
-    // Resume Audio Contexts
     if (audioCtxRef.current?.state === 'suspended') audioCtxRef.current.resume();
-    
-    // Play silent audio to allow background execution on mobile
-    if (silentAudioRef.current) {
-        silentAudioRef.current.play().catch(e => console.log("Audio play failed", e));
-    }
+    if (silentAudioRef.current) silentAudioRef.current.play().catch(e => console.log("Audio play failed", e));
 
     if (!sessionStartTime) setSessionStartTime(now);
     setStartTime(now);
@@ -294,11 +345,7 @@ export default function StudyTrackerApp() {
     setStopTime(now);
     setIsRunning(false);
     stopAlarm();
-    
-    // Update notification state
     updateMediaNotification(accumulatedTime + currentSessionDuration, true);
-    
-    // Pause silent audio
     if (silentAudioRef.current) silentAudioRef.current.pause();
   };
 
@@ -323,7 +370,6 @@ export default function StudyTrackerApp() {
     setAlarmTriggeredTime(null);
     stopAlarm();
     
-    // Clear notification
     if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = "none";
         navigator.mediaSession.metadata = null;
@@ -344,33 +390,73 @@ export default function StudyTrackerApp() {
   const analyticsData = useMemo(() => {
     if (history.length === 0) return null;
 
+    // 1. Total Time (All Sessions)
     const totalMs = history.reduce((acc, curr) => acc + curr.total, 0);
-    const uniqueDays = new Set(history.map(item => new Date(item.date).toDateString()));
-    const avgMs = totalMs / (uniqueDays.size || 1);
-    const daysMap = {};
-    const today = new Date();
-    const chartData = [];
 
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const dayKey = d.toDateString();
-      const label = d.toLocaleDateString('en-IN', { weekday: 'short' }); 
-      daysMap[dayKey] = { label, value: 0 };
-      chartData.push(daysMap[dayKey]);
+    // 2. Average per Session (Total / Count)
+    const avgSessionMs = totalMs / history.length;
+
+    // 3. CHART DATA PREPARATION
+    const today = new Date();
+    let chartData = [];
+
+    if (chartPeriod === 'week') {
+        // Last 7 days Bar Chart
+        const daysMap = {};
+        for (let i = 6; i >= 0; i--) {
+            const d = new Date(today);
+            d.setDate(today.getDate() - i);
+            const dayKey = d.toDateString();
+            const label = d.toLocaleDateString('en-IN', { weekday: 'short' }); 
+            daysMap[dayKey] = { label, value: 0 };
+            chartData.push(daysMap[dayKey]);
+        }
+        history.forEach(item => {
+            const itemDate = new Date(item.date).toDateString();
+            if (daysMap[itemDate]) daysMap[itemDate].value += Math.round(item.total / 60000);
+        });
+
+    } else if (chartPeriod === 'month') {
+        // Last 30 days Line Chart
+        const daysMap = {};
+        for (let i = 29; i >= 0; i--) {
+            const d = new Date(today);
+            d.setDate(today.getDate() - i);
+            const dayKey = d.toDateString();
+            const label = d.getDate(); // Just the date number
+            const fullLabel = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            daysMap[dayKey] = { label, fullLabel, value: 0 };
+            chartData.push(daysMap[dayKey]);
+        }
+        history.forEach(item => {
+            const itemDate = new Date(item.date).toDateString();
+            if (daysMap[itemDate]) daysMap[itemDate].value += Math.round(item.total / 60000);
+        });
+
+    } else if (chartPeriod === 'year') {
+        // 12 Months Bar Chart
+        const monthsMap = {};
+        for (let i = 11; i >= 0; i--) {
+            const d = new Date(today);
+            d.setMonth(today.getMonth() - i);
+            // Key format: "Month Year"
+            const monthKey = `${d.getMonth()}-${d.getFullYear()}`;
+            const label = d.toLocaleDateString('en-IN', { month: 'short' });
+            monthsMap[monthKey] = { label, value: 0 };
+            chartData.push(monthsMap[monthKey]);
+        }
+        history.forEach(item => {
+            const d = new Date(item.date);
+            const monthKey = `${d.getMonth()}-${d.getFullYear()}`;
+            if (monthsMap[monthKey]) monthsMap[monthKey].value += Math.round(item.total / 60000); // Add minutes
+        });
     }
 
-    history.forEach(item => {
-      const itemDate = new Date(item.date).toDateString();
-      if (daysMap[itemDate]) {
-        daysMap[itemDate].value += Math.round(item.total / 60000); 
-      }
-    });
-
+    // 4. Session Duration Breakdown (Simplified)
     const distribution = [
-      { label: 'Short Focus (<30m)', value: 0, color: '#60a5fa' }, 
-      { label: 'Deep Work (30-60m)', value: 0, color: '#3b82f6' }, 
-      { label: 'Marathon (>1h)', value: 0, color: '#1d4ed8' },     
+      { label: 'Short (< 30m)', value: 0, color: '#60a5fa' },
+      { label: 'Medium (30m - 1h)', value: 0, color: '#4f46e5' },
+      { label: 'Long (> 1h)', value: 0, color: '#312e81' },
     ];
 
     history.forEach(item => {
@@ -384,12 +470,12 @@ export default function StudyTrackerApp() {
 
     return {
       totalTime: formatDurationSimple(totalMs),
-      avgTime: formatDurationSimple(avgMs),
+      avgTime: formatDurationSimple(avgSessionMs),
       sessions: history.length,
       chartData,
       activeDistribution
     };
-  }, [history]);
+  }, [history, chartPeriod]);
 
   // --- NAVIGATION ---
   const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
@@ -596,31 +682,39 @@ export default function StudyTrackerApp() {
                             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center gap-2 text-indigo-500 mb-2">
                                     <Clock size={16} />
-                                    <span className="text-xs font-bold uppercase">Total Study</span>
+                                    <span className="text-xs font-bold uppercase">Total All-Time</span>
                                 </div>
                                 <span className="text-2xl font-black text-slate-800">{analyticsData.totalTime}</span>
                             </div>
                             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center gap-2 text-emerald-500 mb-2">
                                     <TrendingUp size={16} />
-                                    <span className="text-xs font-bold uppercase">Daily Avg</span>
+                                    <span className="text-xs font-bold uppercase">Avg / Session</span>
                                 </div>
                                 <span className="text-2xl font-black text-slate-800">{analyticsData.avgTime}</span>
                             </div>
                         </div>
 
-                        {/* Weekly Chart */}
+                        {/* Chart Section with Tabs */}
                         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                            <h3 className="text-sm font-black text-slate-700 uppercase tracking-wide flex items-center gap-2">
-                                <BarChart2 size={16} className="text-indigo-500"/> Last 7 Days
-                            </h3>
-                            <SimpleBarChart data={analyticsData.chartData} />
+                            <div className="flex items-center justify-between mb-2">
+                                <h3 className="text-sm font-black text-slate-700 uppercase tracking-wide flex items-center gap-2">
+                                    <BarChart2 size={16} className="text-indigo-500"/> Activity
+                                </h3>
+                            </div>
+                            
+                            <ChartTabs activeTab={chartPeriod} onTabChange={setChartPeriod} />
+                            
+                            <UniversalChart 
+                                data={analyticsData.chartData} 
+                                type={chartPeriod === 'month' ? 'line' : 'bar'} 
+                            />
                         </div>
 
                         {/* Distribution Chart */}
                         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                             <h3 className="text-sm font-black text-slate-700 uppercase tracking-wide flex items-center gap-2 mb-4">
-                                <PieChart size={16} className="text-indigo-500"/> Session Types
+                                <PieChart size={16} className="text-indigo-500"/> Session Duration Breakdown
                             </h3>
                             {analyticsData.activeDistribution.length > 0 ? (
                                 <SimplePieChart data={analyticsData.activeDistribution} />
